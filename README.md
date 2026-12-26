@@ -90,23 +90,23 @@ The included [Unitree mechanical description](https://github.com/unitreerobotics
 
 ## Public video examples
 
-Both examples below use 1280 × 720 stock clips under the [Mixkit Free License](https://mixkit.co/license/#videoFree) ([squats #52106](https://mixkit.co/free-stock-video/a-young-woman-wearing-a-black-sportswear-outfit-performs-squats-52106/) and [deadlift #47890](https://mixkit.co/free-stock-video/man-in-sportswear-doing-a-deadlift-at-the-gym-47890/)). All pixel coordinates refer to the original 1280 × 720 resolution.
+Both examples below use 1280 × 720 stock clips under the [Mixkit Free License](https://mixkit.co/license/#videoFree) ([arm raise #49632](https://mixkit.co/free-stock-video/a-young-man-practicing-karate-moves-49632/) and [deadlift #47890](https://mixkit.co/free-stock-video/man-in-sportswear-doing-a-deadlift-at-the-gym-47890/)). All pixel coordinates refer to the original 1280 × 720 resolution.
 
-### Full-body squats
+### Full-body arm raise
 
-![Squats comparison preview](docs/squats-preview.png)
+![Arm raise comparison preview](docs/arms-preview.png)
 
 ```sh
 mkdir -p runs
-curl -fL https://assets.mixkit.co/videos/52106/52106-720.mp4 -o runs/squats.mp4
-uv run python -m vid2mov --video runs/squats.mp4 --start 0 --end 7.0 --fixed-feet --out runs/squats
+curl -fL https://assets.mixkit.co/videos/49632/49632-720.mp4 -o runs/arms.mp4
+uv run python -m vid2mov --video runs/arms.mp4 --start 0.4 --end 2.3 --fixed-feet --out runs/arms
 ```
 
-This 7-second window tracks two consecutive squats with both feet planted (`passed: true`, joint RMS error 0.009 rad, max pelvis error 0.11 m, worst limb 95th percentile 27.2°).
+This front-view window tracks a full-body arm raise with both feet planted (`passed: true`, joint RMS error 0.009 rad, max pelvis error 0.014 m, 0% motor saturation, worst limb 95th percentile 21.9°).
 
 ### Object tracking and adapted pickup
 
-![Adapted box pickup preview](docs/pickup-preview.png)
+![Open-pad vs pinch-grip box lift simulation](docs/lift-preview.png)
 
 ```sh
 curl -fL https://assets.mixkit.co/videos/47890/47890-720.mp4 -o runs/lift.mp4
