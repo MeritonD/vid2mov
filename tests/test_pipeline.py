@@ -149,3 +149,20 @@ def test_fit_window_preserves_full_cache(tmp_path, monkeypatch):
         assert result["time"][0] == 0
     metrics = json.loads((tmp_path / "metrics.json").read_text())
     assert metrics["source_start_s"] == 1.5
+
+
+def test_object_motion_is_measured_independently_and_occlusion_is_marked():
+    from vid2mov.object_track import follow
+
+    patch = np.random.default_rng(12).integers(0, 255, (24, 34, 3), dtype=np.uint8)
+    frames = []
+    for i in range(15):
+        frame = np.zeros((120, 160, 3), np.uint8)
+        y = 80 - 3 * i
+        if i != 6:
+            frame[y : y + 24, 30:64] = patch
+        frames.append((i / 30, frame))
+    result = np.array(list(follow(frames, (30, 80, 34, 24))))
+    assert np.isnan(result[6, 1:3]).all()
+    assert result[0, 2] - result[-1, 2] == 42
+    assert result[-1, 1] == 47

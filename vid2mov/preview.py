@@ -95,7 +95,7 @@ def robot_panel(model, d, ids, q, simulated, stopped, view):
     return frame
 
 
-def source_panel(points, frame, t, shape):
+def source_panel(points, frame, t, shape, obj=None, copy_arm=None):
     img = panel("SOURCE   /   2D", "01", AMBER)
     h, w = shape
     s = min((W - 24) / w, 412 / h)
@@ -115,10 +115,35 @@ def source_panel(points, frame, t, shape):
         f"{t:05.2f} s    /    " + ("Video" if frame is not None else "Keypoints"),
         AMBER,
     )
+    if obj is not None:
+        idx = np.argmin(abs(obj["time"] - t))
+        center = obj["center_px"][idx]
+        if np.isfinite(center).all():
+            a, b = (center * s + [x, y]).astype(int)
+            cv2.drawMarker(img, (a, b), GREEN, cv2.MARKER_CROSS, 18, 3, AA)
+            dy = obj["center_px"][0, 1] - center[1]
+            label(img, (24, 94), f"Patch lift  {dy:+.0f} px", GREEN, 0.46)
+    if copy_arm:
+        label(img, (215, 94), ("L" if copy_arm == "right" else "R") + " arm inferred", AMBER, 0.45)
     return img
 
 
-def render(path, m, time, points, ref, data, failure, video, view, passed, roll=None, offset=0):
+def render(
+    path,
+    m,
+    time,
+    points,
+    ref,
+    data,
+    failure,
+    video,
+    view,
+    passed,
+    roll=None,
+    offset=0,
+    obj=None,
+    copy_arm=None,
+):
     d = mj.MjData(m)
     ids = landmarks(m)
     if video:
@@ -148,7 +173,7 @@ def render(path, m, time, points, ref, data, failure, video, view, passed, roll=
                 : m.nq
             ]
             panels = [
-                source_panel(points[i], frame, t + offset, shape),
+                source_panel(points[i], frame, t + offset, shape, obj, copy_arm),
                 robot_panel(m, d, ids, ref[i], False, False, view),
                 robot_panel(m, d, ids, q, True, failure is not None and t >= failure, view),
             ]

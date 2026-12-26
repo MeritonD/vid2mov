@@ -7,7 +7,7 @@ from pathlib import Path
 import mujoco as mj
 import numpy as np
 
-from . import human, pose, preview, retarget, robot, sim
+from . import human, object_track, pose, preview, retarget, robot, sim
 
 
 def run(args):
@@ -49,11 +49,25 @@ def run(args):
     if args.end is not None:
         use &= raw_time <= args.end
     raw_time, raw_points = raw_time[use], raw_points[use]
+    if args.copy_arm:
+        if args.view == "front":
+            raise ValueError("Copying a hidden arm requires a side view")
+        visible = 1 if args.copy_arm == "right" else 0
+        raw_points[:, 1 - visible : 6 : 2] = raw_points[:, visible:6:2]
     time, points = human.resample(raw_time, raw_points)
+    obj = None
+    if args.object_patch:
+        if not video:
+            raise ValueError("Object tracking requires --video")
+        obj = object_track.measure(video, args.object_patch, raw_time[0], raw_time[-1])
+        np.savez_compressed(path / "object.npz", **obj)
+
     if full is not None:
         full = full[use]
     roll = pose.head_roll(raw_time, full, time) if full is not None else None
     xyz, contacts, scale = human.lift(time, points, args.height, args.view, args.scale)
+    if args.fixed_feet:
+        contacts[:] = True
     model = robot.load_robot()
     ref, goals = retarget.solve(model, xyz, contacts, args.height)
     rollout, failure = sim.rollout(model, time, ref)
@@ -61,6 +75,13 @@ def run(args):
     angle = retarget.fidelity(model, ref, xyz)
     stats["worst_limb_p95_deg"] = angle
     stats["passed"] = stats["tracking_passed"] and angle < 35
+    if obj is not None:
+        y = obj["center_px"][:, 1]
+        stats["upward_patch_travel_px"] = float(y[0] - np.nanmin(y))
+        stats["object_coverage"] = float(np.isfinite(y).mean())
+    stats["assumed_fixed_feet"] = args.fixed_feet
+    stats["copied_from_arm"] = args.copy_arm
+    stats["passed"] = stats["passed"] and not args.copy_arm and obj is None
     stats.update(
         source=str(video or args.keypoints or f"synthetic-{args.demo}"),
         height_m=args.height,
@@ -109,6 +130,8 @@ def run(args):
             stats["passed"],
             roll,
             float(raw_time[0]),
+            obj,
+            args.copy_arm,
         )
     elif (path / "comparison.mp4").exists():
         print("Preview skipped. Any existing comparison.mp4 is from an earlier run.")
@@ -142,6 +165,23 @@ def main():
         nargs=3,
         metavar=("CX", "CY", "SIDE"),
         help="Fixed square detector crop, in original image pixels",
+    )
+    parser.add_argument(
+        "--copy-arm",
+        choices=("left", "right"),
+        help="Side view only. Copy the visible arm onto the hidden side and flag the take for review.",
+    )
+    parser.add_argument(
+        "--fixed-feet",
+        action="store_true",
+        help="Assume two planted feet throughout the selected window",
+    )
+    parser.add_argument(
+        "--object-patch",
+        type=int,
+        nargs=4,
+        metavar=("X", "Y", "WIDTH", "HEIGHT"),
+        help="Track a textured object patch from the first selected frame",
     )
     parser.add_argument("--weights", type=Path, default=pose.ASSETS / "pose_landmarker_full.task")
     parser.add_argument("--no-preview", action="store_true")
