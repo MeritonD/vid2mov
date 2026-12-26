@@ -21,7 +21,7 @@ WHITE = ".79 .85 .91 1"
 BLACK = ".10 .13 .18 1"
 
 
-def load_robot():
+def load_robot(*, payload=None):
     tree = ET.parse(ASSETS / "g1_29dof.xml").getroot()
     for parent in tree.iter():
         for node in list(parent):
@@ -57,13 +57,44 @@ def load_robot():
                 fromto="0 0 0 " + end,
             )
         proxy(side + "_ankle_roll_link", "box", ".092 .04 .015", BLACK, pos=".035 0 -.017")
+    if payload is not None:
+        # Bit 4 is reserved for the free payload. Pad collisions are enabled
+        # only against the ground and payload. Robot self-collision stays off.
+        for side in SIDES:
+            body = tree.find(f".//body[@name='{side}_wrist_yaw_link']")
+            ET.SubElement(
+                body,
+                "geom",
+                name=side + "_pad",
+                type="sphere",
+                size=".035",
+                pos=".078 0 0",
+                conaffinity="6",
+                friction="1.3 .01 .001",
+                condim="4",
+                solref=".006 1",
+            )
+        body = ET.SubElement(tree.find("worldbody"), "body", name="payload", pos=".355 0 .17")
+        ET.SubElement(body, "freejoint", name="payload_joint")
+        ET.SubElement(
+            body,
+            "geom",
+            name="load",
+            type="box",
+            size=".11 .13 .17",
+            contype="4",
+            conaffinity="3",
+            mass=str(payload),
+            friction="1 .01 .001",
+            solref=".006 1",
+        )
     model = mj.MjModel.from_xml_string(ET.tostring(tree, encoding="unicode"))
     model.opt.timestep = 0.002
     model.opt.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
-    model.dof_armature[6:] = 0.018
-    model.dof_damping[6:] = 0.4
+    model.dof_armature[6:35] = 0.018
+    model.dof_damping[6:35] = 0.4
     if (
-        model.nq != 36
+        model.nq != (36 if payload is None else 43)
         or model.nu != 29
         or not np.array_equal(model.actuator_trnid[:, 0], np.arange(1, 30))
     ):

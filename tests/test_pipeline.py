@@ -166,3 +166,26 @@ def test_object_motion_is_measured_independently_and_occlusion_is_marked():
     assert np.isnan(result[6, 1:3]).all()
     assert result[0, 2] - result[-1, 2] == 42
     assert result[-1, 1] == 47
+
+
+def test_lift_requires_physical_contact():
+    from vid2mov import lift
+
+    t = np.arange(121) / 30
+    progress = np.clip((t - 2.1) / 1.2, 0, 1)
+    trace = {
+        "time": t,
+        "center_px": np.column_stack([0 * t, 500 - 240 * (3 * progress**2 - 2 * progress**3)]),
+    }
+    m = robot.load_robot(payload=0.35)
+    assert m.neq == 0
+    assert m.joint("payload_joint").type[0] == mj.mjtJoint.mjJNT_FREE
+    for gap, expected in [(0.23, False), (0.135, True)]:
+        time, q, _ = lift.plan(m, trace, gap)
+        data = lift.execute(m, time, q)
+        metrics = lift.evaluate(m, data)
+        assert metrics["lifted"] == expected
+        if expected:
+            assert metrics["final_lift_m"] > 0.2
+        else:
+            assert metrics["peak_lift_m"] < 0.001

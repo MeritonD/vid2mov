@@ -39,7 +39,7 @@ def panel(title, index, color):
     return frame
 
 
-def robot_panel(model, d, ids, q, simulated, stopped, view):
+def robot_panel(model, d, ids, q, simulated, stopped, view, trial=None):
     def project(xyz):
         return camera(xyz, view)
 
@@ -48,7 +48,8 @@ def robot_panel(model, d, ids, q, simulated, stopped, view):
     color = GREEN if simulated else BLUE
     if stopped:
         color = AMBER
-    frame = panel("PHYSICS" if simulated else "G1 REFERENCE", "03" if simulated else "02", color)
+    title = "PHYSICS" if simulated else "G1 REFERENCE"
+    frame = panel(trial or title, "03" if simulated else "02", color)
     for y in np.arange(-3, 3, 0.25):
         for a, b in [((-3, y, 0), (3, y, 0)), ((y, -3, 0), (y, 3, 0))]:
             line(frame, *project([a, b]), (50, 41, 34), 1)
@@ -86,7 +87,10 @@ def robot_panel(model, d, ids, q, simulated, stopped, view):
     cv2.ellipse(frame, tuple(head), (19, 23), 0, 0, 360, INK, -1, AA)
     cv2.ellipse(frame, tuple(head + [4, -1]), (16, 17), 0, 0, 360, (57, 46, 39), -1, AA)
     line(frame, head + [1, -3], head + [13, -3], color, 3)
-    if stopped:
+    if trial:
+        draw_load(frame, d, project, uv, color)
+        label(frame, (24, 535), f"Box lift   {max(0, q[38] - 0.17) * 100:.1f} cm", color)
+    elif stopped:
         label(frame, (24, 535), "FALL   /   rollout stopped", color)
     elif simulated:
         label(frame, (24, 535), f"Pelvis height   {q[2]:.2f} m", color)
@@ -196,3 +200,83 @@ def render(
         writer.release()
         if video:
             stream.close()
+
+
+def draw_load(frame, d, project, uv, color):
+    """Draw the simulated free object, including its measured orientation."""
+    from itertools import product
+
+    load = d.geom("load")
+    offsets = np.array(list(product((-0.11, 0.11), (-0.13, 0.13), (-0.17, 0.17))))
+    vertices = project(load.xpos + offsets @ load.xmat.reshape(3, 3).T)
+    far = project(d.geom("left_pad").xpos)
+    line(frame, uv[4], far, INK, 8)
+    cv2.circle(frame, tuple(far), 8, color, -1, AA)
+    for face, shade in [
+        ([4, 6, 7, 5], (54, 110, 181)),
+        ([0, 4, 5, 1], (70, 147, 225)),
+        ([1, 5, 7, 3], AMBER),
+    ]:
+        cv2.fillConvexPoly(frame, vertices[face], shade, AA)
+    near = project(d.geom("right_pad").xpos)
+    line(frame, uv[3], uv[5], INK, 11)
+    line(frame, uv[5], near, INK, 8)
+    cv2.circle(frame, tuple(near), 8, color, -1, AA)
+
+
+def render_lift(folder, m, meta, trace, human):
+    d = mj.MjData(m)
+    ids = landmarks(m)
+    runs = []
+    for name in ["open", "pinch"]:
+        with np.load(folder / f"{name}.npz") as data:
+            runs.append((data["state"], data["pad_normal_n"]))
+    frames = decode(meta["source"])
+    frame_time, source = next(frames)
+    points = human["points"]
+    for codec in ("avc1", "mp4v"):
+        writer = cv2.VideoWriter(
+            str(folder / "comparison.mp4"), cv2.VideoWriter_fourcc(*codec), 30, (W * 3, H)
+        )
+        if writer.isOpened():
+            break
+    else:
+        raise ValueError("No MP4 encoder")
+    try:
+        for i, t in enumerate(human["time"]):
+            now = t + trace["time"][0]
+            while frame_time < now - 1 / 60:
+                frame_time, source = next(frames)
+            panels = [
+                source_panel(
+                    points[i], source, now, source.shape[:2], trace, meta["copied_from_arm"]
+                )
+            ]
+            for j, (state, forces) in enumerate(runs):
+                k = min(round(t / m.opt.timestep), len(state) - 1)
+                img = robot_panel(
+                    m,
+                    d,
+                    ids,
+                    state[k, : m.nq],
+                    bool(j),
+                    False,
+                    "right",
+                    ["OPEN PADS", "PINCH GRIP"][j],
+                )
+                label(
+                    img,
+                    (24, 94),
+                    f"Simulation   /   {m.body('payload').mass[0]:g} kg box",
+                    INK,
+                    0.45,
+                )
+                label(img, (240, 535), f"{forces[k].mean():.1f} N / pad", INK, 0.49)
+                panels.append(img)
+            movie = np.hstack(panels)
+            for x in (W, 2 * W):
+                line(movie, (x, 18), (x, H - 18), (56, 48, 41), 1)
+            writer.write(movie)
+    finally:
+        writer.release()
+        frames.close()

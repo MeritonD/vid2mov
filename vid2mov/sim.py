@@ -8,7 +8,7 @@ from .robot import landmarks
 
 def gains(model):
     kp, kd = [], []
-    for i in range(1, model.njnt):
+    for i in range(1, model.nu + 1):
         name = model.joint(i).name
         p, d = (75, 4)
         if "knee" in name or "hip" in name:
