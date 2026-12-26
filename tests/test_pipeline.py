@@ -1,0 +1,126 @@
+import json
+import sys
+
+import cv2
+import mujoco as mj
+import numpy as np
+import pytest
+
+from vid2mov import human, pose, retarget, robot, sim
+from vid2mov.__main__ import main
+
+
+def test_time_and_occlusion():
+    t, p = pose.demo()
+    p[15:18, 6] = np.nan
+    sampled, filled = human.resample(t + 3, p)
+    np.testing.assert_allclose(sampled, t)
+    assert np.isfinite(filled).all()
+    assert filled[16, 6, 2] == 0
+    p[15:35, 6] = np.nan
+    with pytest.raises(ValueError, match="left_hip"):
+        human.resample(t, p)
+    with pytest.raises(ValueError, match="strictly"):
+        human.resample(t[::-1], p)
+
+
+def test_camera_conventions():
+    t, p = pose.demo()
+    x, c, s = human.lift(t, p)
+    assert x.shape == (len(t), 12, 3)
+    assert np.all(c)
+    assert x[60, 4, 2] > x[0, 4, 2] + 0.45
+    assert x[60, 4, 1] > x[60, 5, 1]
+    assert 280 < s < 310
+    p[:, :, 0] += (t * 80)[:, None]
+    for view, direction in [("left", -1), ("right", 1)]:
+        x, _, _ = human.lift(t, p, view=view)
+        assert direction * (x[-1, 6, 0] - x[0, 6, 0]) > 1
+
+
+def test_ik_and_controller():
+    t, p = pose.demo()
+    xyz, c, _ = human.lift(t, p)
+    m = robot.load_robot()
+    assert m.jnt_type[0] == mj.mjtJoint.mjJNT_FREE
+    q, g = retarget.solve(m, xyz, c, 1.75)
+    assert np.allclose(g[:, 10:], g[0, 10:])
+    assert np.all(q[:, 7:] >= m.jnt_range[1:, 0]) and np.all(q[:, 7:] <= m.jnt_range[1:, 1])
+    assert retarget.fidelity(m, q, xyz) < 25
+    assert retarget.fidelity(m, np.repeat(q[:1], len(q), axis=0), xyz) > 40
+    data, failure = sim.rollout(m, t, q)
+    assert failure is None
+    assert sim.assess(m, data, failure)["tracking_passed"]
+    assert np.all(data["action_nm"] <= m.jnt_actfrcrange[1:, 1] + 1e-8)
+    assert data["foot_normal_n"].mean() > 100
+    assert np.max(abs(data["state"][:, 0])) > 1e-6
+    np.testing.assert_array_equal(data["next_state"][:-1], data["state"][1:])
+
+
+def test_fall_truncates_transition_log():
+    m = robot.load_robot()
+    q = np.tile(robot.neutral(m), (31, 1))
+    q[:, 3:7] = [0.6, 0.8, 0, 0]
+    data, fall = sim.rollout(m, np.arange(31) / 30, q)
+    assert fall is not None
+    assert not sim.assess(m, data, fall)["tracking_passed"]
+    assert len(data["time"]) < 500
+    assert len(data["action_nm"]) == len(data["next_state"])
+
+
+def test_cli_and_replay(tmp_path, monkeypatch):
+    out = tmp_path / "run"
+    monkeypatch.setattr(sys, "argv", ["vid2mov", "--demo", "--out", str(out)])
+    main()
+    assert json.loads((out / "metrics.json").read_text())["passed"]
+    movie = cv2.VideoCapture(str(out / "comparison.mp4"))
+    assert movie.isOpened()
+    assert movie.read()[1].shape == (576, 1296, 3)
+    assert movie.get(cv2.CAP_PROP_FRAME_COUNT) == 121
+    movie.release()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "vid2mov",
+            "--keypoints",
+            str(out / "observations.npz"),
+            "--out",
+            str(tmp_path / "replay"),
+            "--no-preview",
+        ],
+    )
+    main()
+    with np.load(out / "reference.npz") as a, np.load(tmp_path / "replay" / "reference.npz") as b:
+        np.testing.assert_array_equal(a["qpos"], b["qpos"])
+
+
+def test_reject_blank_video(tmp_path):
+    weights = pose.ASSETS / "pose_landmarker_full.task"
+    if not weights.is_file():
+        pytest.skip("optional detector asset unavailable")
+    path = str(tmp_path / "blank.avi")
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), 30, (320, 240))
+    assert writer.isOpened()
+    for _ in range(12):
+        writer.write(np.zeros((240, 320, 3), np.uint8))
+    writer.release()
+    t, p = pose.detect(path)
+    assert p.shape == (12, 12, 3)
+    with pytest.raises(ValueError, match="missing"):
+        human.resample(t, p)
+
+
+def test_squat_moves_free_pelvis():
+    t, p = pose.squat()
+    t, p = human.resample(t, p)
+    xyz, contacts, _ = human.lift(t, p, view="right", pixels_per_metre=300)
+    m = robot.load_robot()
+    ref, _ = retarget.solve(m, xyz, contacts, 1.75)
+    data, fail = sim.rollout(m, t, ref)
+    assert fail is None
+    assert np.ptp(data["state"][:, 2]) > 0.05
+    assert np.ptp(data["observation"][:, 6 + 3]) > 0.35
+    assert data["observation"].shape == (2000, 64)
+    np.testing.assert_allclose(data["observation"][0, :3], [0, 0, -1])
+    assert data["end_of_clip"].sum() == 1 and not data["fell"].any()
