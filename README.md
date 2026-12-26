@@ -15,7 +15,26 @@ uv run python -m vid2mov --demo squat --out runs/squat
 uv run pytest -q
 ```
 
-Open `comparison.mp4` in either output folder. The examples generate synthetic 2D observations, exercise reconstruction through simulation and need no detector weights. The three panels show the input, the fitted reference and the dynamic simulation. The right panel freezes at a detected fall. All previews use software drawing of the simulated body poses, so a window server and GPU are unnecessary.
+Open `comparison.mp4` in either output folder. The examples generate synthetic 2D observations, exercise reconstruction through simulation and need no detector weights. The three panels show the input, the fitted reference and the dynamic simulation. The right panel freezes at a detected fall. The video exporter reads the G1 mesh transforms from MuJoCo’s visual scene and draws the triangles on the CPU. It requires a C++17 compiler (`c++`, available with Xcode Command Line Tools on macOS) and runs without a window server or GPU. Use `--no-preview` to bypass rendering.
+
+## Inspect the G1
+
+Run the first command to inspect the original Unitree model in a neutral pose. The second command loops a saved simulation in MuJoCo’s native viewer. Drag to orbit and scroll to zoom. Close the window to exit. On macOS the command starts `mjpython` from the project environment automatically.
+
+```sh
+.venv/bin/python -m vid2mov.view
+.venv/bin/python -m vid2mov.view --replay runs/demo/rollout.npz
+```
+
+Replay reads saved joint positions and timestamps. It does not run the controller a second time. To compare a fitted pose with the simulation, substitute `reference.npz` for `rollout.npz`. For the adapted lift use `runs/pickup/adapted/pinch.npz` or `open.npz` and keep the adjacent `metrics.json` with the payload mass.
+
+For a headless preview, export three views to PNG or a robot-only replay to MP4. The lighting, grid and shadows are software-rendered. Hidden collision shapes and IMU sites stay out of the picture. The blue spheres in the lift are the simulated grip pads.
+
+```sh
+.venv/bin/python -m vid2mov.view --snapshot runs/g1/unitree-g1.png
+.venv/bin/python -m vid2mov.view --replay runs/demo/rollout.npz --at 2 --snapshot runs/g1/reach.png
+.venv/bin/python -m vid2mov.view --replay runs/demo/rollout.npz --movie runs/g1/demo.mp4
+```
 
 ## Use a recording
 
@@ -67,7 +86,7 @@ The controller has access to simulator state including center of mass. A student
 
 The simulation begins at the first fitted pose with zero velocity. Only the 29 motors drive the robot after initialization. The controller uses proportional and derivative feedback, bias compensation and an approximate static load split between the feet. Tracking requires no detected fall, joint RMS error below 0.15 rad, pelvis displacement error below 0.15 m and less than 1% saturated motor samples. For each limb segment, compare the fitted robot direction with the reconstructed human direction. The worst 95th percentile must be under 35 degrees. These are screening heuristics. They cannot verify the true 3D motion, contact safety or transfer to hardware.
 
-The included [Unitree mechanical description](https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_description/g1_29dof.xml) comes with its [license](assets/UNITREE-LICENSE). The loader substitutes primitive geometry for mesh files, uses approximate armature and damping, and enables ground collisions in the body-only run. The separate pickup run adds payload contacts. Self-collisions, independently actuated head and fingers are absent. Walking, jumps and loaded manipulation require different control and validation. This is a simulation experiment. Do not send its torques to hardware.
+The included [Unitree mechanical description](https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_description/g1_29dof.xml) and its [36 visual meshes](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description/meshes) are distributed with the [Unitree license](assets/UNITREE-LICENSE). The head has an open section in the supplied STL. The standalone viewer keeps the factory collision geometry. Motion experiments preserve the same visual meshes and use separate primitive collision shapes, approximate armature and damping, and ground collisions in the body-only run. The separate pickup run adds payload contacts. Self-collisions, independently actuated head and fingers are absent. Walking, jumps and loaded manipulation require different control and validation. This is a simulation experiment. Do not send its torques to hardware.
 
 ## A clip with an arm raise and an object pickup
 
