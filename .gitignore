@@ -8,3 +8,10 @@ runs/
 
 /vid2mov.git/
 /vid2mov.bundle
+# Keep local recordings and derived motions private.
+*.mov
+*.MOV
+*.mp4
+*.MP4
+*.m4v
+*.npz
