@@ -67,4 +67,27 @@ The controller has access to simulator state including center of mass. A student
 
 The simulation begins at the first fitted pose with zero velocity. Only the 29 motors drive the robot after initialization. The controller uses proportional and derivative feedback, bias compensation and an approximate static load split between the feet. Tracking requires no detected fall, joint RMS error below 0.15 rad, pelvis displacement error below 0.15 m and less than 1% saturated motor samples. For each limb segment, compare the fitted robot direction with the reconstructed human direction. The worst 95th percentile must be under 35 degrees. These are screening heuristics. They cannot verify the true 3D motion, contact safety or transfer to hardware.
 
-The included [Unitree mechanical description](https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_description/g1_29dof.xml) comes with its [license](assets/UNITREE-LICENSE). The loader substitutes primitive geometry for mesh files, uses approximate armature and damping, and enables ground collisions only. Self-collisions, independently actuated head and fingers are absent. Walking, jumps and loaded manipulation require different control and validation. This is a simulation experiment. Do not send its torques to hardware.
+The included [Unitree mechanical description](https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_description/g1_29dof.xml) comes with its [license](assets/UNITREE-LICENSE). The loader substitutes primitive geometry for mesh files, uses approximate armature and damping, and enables ground collisions in the body-only run. The separate pickup run adds payload contacts. Self-collisions, independently actuated head and fingers are absent. Walking, jumps and loaded manipulation require different control and validation. This is a simulation experiment. Do not send its torques to hardware.
+
+## A clip with an arm raise and an object pickup
+
+Run separate windows when the person leaves the frame or changes facing direction. These examples use a 1620 × 1080 recording. Replace the filename and adjust the times, detector crop and object patch for another recording. All pixel coordinates refer to the original resolution.
+
+```sh
+uv run python -m vid2mov --video video_of_movement.mov --crop 800 560 1180 --start 1.7 --end 6.2 --fixed-feet --out runs/arms
+uv run python -m vid2mov --video video_of_movement.mov --crop 800 560 1180 --start 15.5 --end 19.85 --view right --fixed-feet --copy-arm right --object-patch 805 983 118 97 --out runs/pickup
+uv run python -m vid2mov.lift runs/pickup --mass 0.35 --sweep
+```
+
+The first two commands save full-length raw detections in `observations.npz` before fitting the selected window. Reuse that file via `--keypoints` to adjust the times quickly. Raw `landmarks_2d` contains all 33 image landmarks when available. `human.npz` stores the head roll estimate in degrees clockwise in the image, based on the eyes. NaN indicates missing confidence or too little separation. Turning sideways can also change this estimate. A fixed G1 head follows the torso.
+
+`--fixed-feet` is an explicit stance assumption that overrides inferred contact labels. `--copy-arm right` uses the visible right arm as a proxy for the hidden left arm in the side view. `--object-patch` selects a textured region on the object by its left edge, top edge, width and height on the first selected frame. Pick a visible edge that stays clear of the hands. Inspect the green cross throughout the preview. The tracker uses local template matching and writes pixel coordinates and scores to `object.npz`. Large rotations, camera movement and occlusion can invalidate it. A take with a copied arm or object patch is always tagged for review. Body tracking alone cannot verify a grasp.
+
+### Two separate experiments
+
+1. `runs/pickup/comparison.mp4` tests direct body retargeting. Object motion is observed here. The robot has no load during this baseline. A fall stops the rollout.
+2. `runs/pickup/adapted/comparison.mp4` compares two new simulated trajectories. The visible wrist sets the reach timing. The vertical movement of the patch drives a normalized lift profile scaled to a 40 cm target. The controller solves a new symmetric crouch with flat feet, a centered mass and two hand targets. The middle trial keeps the hands open. The right trial squeezes the object. No constraint attaches it to the robot, and the simulation has no access to its future state.
+
+The pickup experiment assumes a 22 × 26 × 34 cm movable box on the floor 35.5 cm ahead of the initial foot origin, and 3.5 cm radius friction pads at the wrists. The default mass is 350 g and pad friction is 1.3. The dimensions, material, grip geometry and mass are experimental choices. The video provides timing and the direction of motion. This experiment cannot establish the weight of the original object or the ability of a physical G1 to grasp it.
+
+The adapted results include `metrics.json`, `open.npz` and `pinch.npz`. Each state has 43 position coordinates followed by 41 velocity coordinates. In each block the robot comes first, followed by the free box. The box position is `state[:, 36:39]`. The two contact normals in `pad_normal_n` are ordered left, right. The lift check requires a rise greater than 10 cm throughout the last 350 ms, contact from both pads for more than 95% of that time and maximum pelvis error below 12 cm. A transient rise followed by a drop fails. The optional `sensitivity.csv` compares the same pinch reference at four masses and three friction settings. Each row represents one deterministic scenario. Estimating success probabilities would require repeated randomized trials.
