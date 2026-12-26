@@ -1,4 +1,4 @@
-"""Unitree mechanical data with lightweight collision proxies, no vendor software."""
+"""Official Unitree G1 geometry with separate visual and collision layers."""
 
 from xml.etree import ElementTree as ET
 
@@ -21,22 +21,33 @@ WHITE = ".79 .85 .91 1"
 BLACK = ".10 .13 .18 1"
 
 
+def vendor_model():
+    """Original Unitree MJCF, including its factory collision geometry."""
+    return mj.MjModel.from_xml_path(str(ASSETS / "g1_29dof.xml"))
+
+
 def load_robot(*, payload=None):
     tree = ET.parse(ASSETS / "g1_29dof.xml").getroot()
+    tree.find("compiler").set("meshdir", str(ASSETS / "meshes"))
+    # Keep Unitree's non-colliding visual layer. The motion controller still
+    # uses the same approximate colliders and contact masks it was tuned with.
     for parent in tree.iter():
         for node in list(parent):
-            if node.tag == "mesh" or (node.tag == "geom" and node.get("mesh")):
+            if node.tag == "geom" and node.get("mesh") and node.get("group") != "1":
                 parent.remove(node)
     for geom in tree.iter("geom"):
         if geom.get("type") == "plane":
             geom.set("contype", "2")
             geom.set("conaffinity", "1")
-        else:
+        elif not geom.get("mesh"):
             geom.set("conaffinity", "2")
+            geom.set("group", "3")
 
     def proxy(link, kind, size, rgba=WHITE, **attrs):
         body = tree.find(f".//body[@name='{link}']")
-        ET.SubElement(body, "geom", type=kind, size=size, rgba=rgba, conaffinity="2", **attrs)
+        ET.SubElement(
+            body, "geom", type=kind, size=size, rgba=rgba, conaffinity="2", group="3", **attrs
+        )
 
     proxy("pelvis", "box", ".065 .095 .065", BLACK, pos="0 0 -.041")
     proxy("torso_link", "box", ".072 .105 .13", pos="0 0 .127")
@@ -66,6 +77,8 @@ def load_robot(*, payload=None):
                 body,
                 "geom",
                 name=side + "_pad",
+                group="2",
+                rgba=".07 .63 .73 1",
                 type="sphere",
                 size=".035",
                 pos=".078 0 0",
@@ -80,6 +93,8 @@ def load_robot(*, payload=None):
             body,
             "geom",
             name="load",
+            group="2",
+            rgba=".92 .46 .13 1",
             type="box",
             size=".11 .13 .17",
             contype="4",
