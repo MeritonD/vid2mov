@@ -13,13 +13,18 @@ from . import human, pose, preview, retarget, robot, sim
 def run(args):
     path = args.out
     video = args.video
+    full = None
     if video and video.resolve() == (path / "comparison.mp4").resolve():
         raise ValueError("Choose an output folder different from your input movie")
     if video:
-        raw_time, raw_points = pose.detect(video, args.weights, args.crop)
+        raw_time, full = pose.all_landmarks(video, args.weights, args.crop)
+        if len(raw_time) < 3:
+            raise ValueError("Too few decoded frames")
+        raw_points = full[:, pose.INDEX]
     elif args.keypoints:
         with np.load(args.keypoints, allow_pickle=False) as src:
             raw_time, raw_points = src["time"], src["keypoints"]
+            full = src.get("landmarks_2d")
             if "names" in src and tuple(src["names"]) != pose.NAMES:
                 raise ValueError("Keypoint order must match vid2mov.pose.NAMES")
     elif args.demo == "squat":
@@ -28,7 +33,18 @@ def run(args):
         args.scale = 300
     else:
         raw_time, raw_points = pose.demo()
+    path.mkdir(parents=True, exist_ok=True)
+    archive = path / "observations.npz"
+    if not args.keypoints or args.keypoints.resolve() != archive.resolve():
+        np.savez_compressed(
+            archive,
+            time=raw_time,
+            keypoints=raw_points,
+            names=pose.NAMES,
+            **({"landmarks_2d": full} if full is not None else {}),
+        )
     time, points = human.resample(raw_time, raw_points)
+    roll = pose.head_roll(raw_time, full, time) if full is not None else None
     xyz, contacts, scale = human.lift(time, points, args.height, args.view, args.scale)
     model = robot.load_robot()
     ref, goals = retarget.solve(model, xyz, contacts, args.height)
@@ -47,13 +63,15 @@ def run(args):
         physics_hz=1 / model.opt.timestep,
         mujoco=mj.__version__,
     )
-    path.mkdir(parents=True, exist_ok=True)
     joints = np.array([model.joint(i).name for i in range(1, model.njnt)])
     np.savez_compressed(
-        path / "observations.npz", time=raw_time, keypoints=raw_points, names=pose.NAMES
-    )
-    np.savez_compressed(
-        path / "human.npz", time=time, names=pose.NAMES, points=points, xyz_m=xyz, planted=contacts
+        path / "human.npz",
+        time=time,
+        names=pose.NAMES,
+        points=points,
+        xyz_m=xyz,
+        planted=contacts,
+        **({"head_roll_deg": roll} if roll is not None else {}),
     )
     np.savez_compressed(
         path / "reference.npz",
@@ -79,6 +97,7 @@ def run(args):
             video,
             args.view,
             stats["passed"],
+            roll,
         )
     elif (path / "comparison.mp4").exists():
         print("Preview skipped. Any existing comparison.mp4 is from an earlier run.")

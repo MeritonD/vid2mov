@@ -53,7 +53,7 @@ def decode(path):
         video.release()
 
 
-def detect(path, weights=ASSETS / "pose_landmarker_full.task", crop=None):
+def all_landmarks(path, weights=ASSETS / "pose_landmarker_full.task", crop=None):
     """Run only the BlazePose landmark network on a user-framed square ROI."""
     from tempfile import TemporaryDirectory
     from zipfile import ZipFile
@@ -76,13 +76,33 @@ def detect(path, weights=ASSETS / "pose_landmarker_full.task", crop=None):
         square = cv2.warpAffine(frame, warp, (256, 256))
         model.setInput(cv2.dnn.blobFromImage(square, 1 / 255, swapRB=True))
         landmarks, score = model.forward(["Identity", "Identity_1"])
-        raw = landmarks.reshape(-1, 5)[list(INDEX)]
-        points = np.zeros((len(NAMES), 3))
+        raw = landmarks.reshape(-1, 5)[:33]
+        points = np.zeros((33, 3))
         points[:, :2] = (raw[:, :2] - 128) / scale + [cx, cy]
         points[:, 2] = expit(raw[:, 3:5]).min(axis=1) * score.item()
         times.append(t)
         poses.append(points)
     return np.asarray(times), np.asarray(poses)
+
+
+def detect(path, weights=ASSETS / "pose_landmarker_full.task", crop=None):
+    t, all_points = all_landmarks(path, weights, crop)
+    return t, all_points[:, INDEX] if len(t) else np.empty((0, len(INDEX), 3))
+
+
+def head_roll(t, all_points, time):
+    """Image-plane roll in degrees clockwise from horizontal. No depth inferred."""
+    from scipy.ndimage import median_filter
+
+    eyes = all_points[:, [2, 5]]
+    dx, dy = (eyes[:, 0, :2] - eyes[:, 1, :2]).T
+    good = (eyes[:, :, 2].min(axis=1) > 0.5) & (abs(dx) > 4)
+    angle = np.degrees(np.arctan2(dy, dx))
+    angle = (angle + 90) % 180 - 90
+    raw = median_filter(angle, size=5, mode="nearest")
+    result = np.interp(time, t - t[0], raw)
+    result[np.interp(time, t - t[0], good.astype(float)) < 0.99] = np.nan
+    return result
 
 
 def demo():

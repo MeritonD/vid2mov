@@ -124,3 +124,14 @@ def test_squat_moves_free_pelvis():
     assert data["observation"].shape == (2000, 64)
     np.testing.assert_allclose(data["observation"][0, :3], [0, 0, -1])
     assert data["end_of_clip"].sum() == 1 and not data["fell"].any()
+
+
+def test_roll_tracks_eyes_and_masks_occlusion():
+    t = np.arange(30) / 30
+    p = np.ones((30, 33, 3))
+    p[:, 2, :2] = [30, 20]
+    p[:, 5, :2] = [10, 10]
+    p[8, 5, 2] = 0.1
+    roll = pose.head_roll(t, p, t)
+    assert np.isnan(roll[8])
+    assert roll[2] == pytest.approx(26.565, abs=0.01)

@@ -118,7 +118,7 @@ def source_panel(points, frame, t, shape):
     return img
 
 
-def render(path, m, time, points, ref, data, failure, video, view, passed):
+def render(path, m, time, points, ref, data, failure, video, view, passed, roll=None):
     d = mj.MjData(m)
     ids = landmarks(m)
     if video:
@@ -158,6 +158,8 @@ def render(path, m, time, points, ref, data, failure, video, view, passed):
                 0.45,
                 1,
             )
+            if roll is not None and np.isfinite(roll[i]):
+                label(panels[0], (W - 166, 535), f"Roll {roll[i]:+.1f} deg", AMBER, 0.46)
             out = np.hstack(panels)
             for x in (W, W * 2):
                 line(out, (x, 18), (x, H - 18), (56, 48, 41), 1)
