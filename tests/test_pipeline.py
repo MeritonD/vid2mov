@@ -135,3 +135,17 @@ def test_roll_tracks_eyes_and_masks_occlusion():
     roll = pose.head_roll(t, p, t)
     assert np.isnan(roll[8])
     assert roll[2] == pytest.approx(26.565, abs=0.01)
+
+
+def test_fit_window_preserves_full_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        sys, "argv", ["vid2mov", "--demo", "--start", "1.5", "--end", "2.5", "--out", str(tmp_path)]
+    )
+    main()
+    with np.load(tmp_path / "observations.npz") as batch:
+        assert len(batch["time"]) == 121
+    with np.load(tmp_path / "human.npz") as result:
+        assert len(result["time"]) == 31
+        assert result["time"][0] == 0
+    metrics = json.loads((tmp_path / "metrics.json").read_text())
+    assert metrics["source_start_s"] == 1.5

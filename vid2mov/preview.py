@@ -118,7 +118,7 @@ def source_panel(points, frame, t, shape):
     return img
 
 
-def render(path, m, time, points, ref, data, failure, video, view, passed, roll=None):
+def render(path, m, time, points, ref, data, failure, video, view, passed, roll=None, offset=0):
     d = mj.MjData(m)
     ids = landmarks(m)
     if video:
@@ -137,7 +137,9 @@ def render(path, m, time, points, ref, data, failure, video, view, passed, roll=
         for i, t in enumerate(time):
             frame = None
             if video:
-                while upcoming is not None and abs(upcoming[0] - t) < abs(current[0] - t):
+                while upcoming is not None and abs(upcoming[0] - t - offset) < abs(
+                    current[0] - t - offset
+                ):
                     current, upcoming = upcoming, next(stream, None)
                 frame = current[1]
                 shape = frame.shape[:2]
@@ -146,7 +148,7 @@ def render(path, m, time, points, ref, data, failure, video, view, passed, roll=
                 : m.nq
             ]
             panels = [
-                source_panel(points[i], frame, t, shape),
+                source_panel(points[i], frame, t + offset, shape),
                 robot_panel(m, d, ids, ref[i], False, False, view),
                 robot_panel(m, d, ids, q, True, failure is not None and t >= failure, view),
             ]

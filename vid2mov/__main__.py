@@ -33,6 +33,8 @@ def run(args):
         args.scale = 300
     else:
         raw_time, raw_points = pose.demo()
+    if args.start < 0 or (args.end is not None and args.end <= args.start):
+        raise ValueError("Choose an interval with 0 <= start < end")
     path.mkdir(parents=True, exist_ok=True)
     archive = path / "observations.npz"
     if not args.keypoints or args.keypoints.resolve() != archive.resolve():
@@ -43,7 +45,13 @@ def run(args):
             names=pose.NAMES,
             **({"landmarks_2d": full} if full is not None else {}),
         )
+    use = raw_time >= args.start
+    if args.end is not None:
+        use &= raw_time <= args.end
+    raw_time, raw_points = raw_time[use], raw_points[use]
     time, points = human.resample(raw_time, raw_points)
+    if full is not None:
+        full = full[use]
     roll = pose.head_roll(raw_time, full, time) if full is not None else None
     xyz, contacts, scale = human.lift(time, points, args.height, args.view, args.scale)
     model = robot.load_robot()
@@ -60,6 +68,8 @@ def run(args):
         pixels_per_metre=scale,
         crop=args.crop,
         frames=len(time),
+        source_start_s=float(raw_time[0]),
+        source_end_s=float(raw_time[-1]),
         physics_hz=1 / model.opt.timestep,
         mujoco=mj.__version__,
     )
@@ -98,6 +108,7 @@ def run(args):
             args.view,
             stats["passed"],
             roll,
+            float(raw_time[0]),
         )
     elif (path / "comparison.mp4").exists():
         print("Preview skipped. Any existing comparison.mp4 is from an earlier run.")
@@ -114,6 +125,8 @@ def main():
     )
     src.add_argument("--video", type=Path, help="Input video")
     src.add_argument("--keypoints", type=Path, help="Replay an observations.npz")
+    parser.add_argument("--start", type=float, default=0, help="First source second to fit")
+    parser.add_argument("--end", type=float, help="Last source second to fit")
     parser.add_argument("--out", type=Path, default=Path("runs/latest"))
     parser.add_argument(
         "--view",
