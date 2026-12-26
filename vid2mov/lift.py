@@ -185,6 +185,27 @@ def evaluate(m, data):
     }
 
 
+def sweep(folder):
+    """Repeat one fixed plan while varying payload and surface parameters."""
+    import csv
+
+    with np.load(folder / "pinch.npz") as dataset:
+        time = dataset["source_time"] - dataset["source_time"][0]
+        q = dataset["reference_qpos"]
+    rows = []
+    for mass in (0.35, 1.0, 2.0, 4.0):
+        for friction in (0.01, 0.4, 1.3):
+            model = robot.load_robot(payload=mass)
+            for name in ("left_pad", "right_pad", "load"):
+                model.geom(name).friction[0] = friction
+            data = execute(model, time, q)
+            rows.append({"mass_kg": mass, "sliding_friction": friction, **evaluate(model, data)})
+    with (folder / "sensitivity.csv").open("w", newline="") as dest:
+        writer = csv.DictWriter(dest, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def experiment(folder, mass, render=True):
     import json
 
@@ -247,9 +268,16 @@ def main():
     parser.add_argument("folder", type=Path, help="Side-view pickup run with object.npz")
     parser.add_argument("--mass", type=float, default=0.35)
     parser.add_argument("--no-preview", action="store_true")
+    parser.add_argument(
+        "--sweep",
+        action="store_true",
+        help="Also replay the pinch plan under 12 mass and friction settings",
+    )
     args = parser.parse_args()
     try:
         experiment(args.folder, args.mass, not args.no_preview)
+        if args.sweep:
+            sweep(args.folder / "adapted")
     except (ValueError, OSError, KeyError) as err:
         parser.error(str(err))
 
