@@ -38,7 +38,7 @@ For a headless preview, export three views to PNG or a robot-only replay to MP4.
 
 ## Use a recording
 
-This workspace already has the detector. On a fresh checkout, download the [Google pose landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) asset once.
+Download the [Google pose landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) asset once before running on real video:
 
 ```sh
 curl -fL https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task -o assets/pose_landmarker_full.task
@@ -88,24 +88,40 @@ The simulation begins at the first fitted pose with zero velocity. Only the 29 m
 
 The included [Unitree mechanical description](https://github.com/unitreerobotics/unitree_ros/blob/master/robots/g1_description/g1_29dof.xml) and its [36 visual meshes](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description/meshes) are distributed with the [Unitree license](assets/UNITREE-LICENSE). The head has an open section in the supplied STL. The standalone viewer keeps the factory collision geometry. Motion experiments preserve the same visual meshes and use separate primitive collision shapes, approximate armature and damping, and ground collisions in the body-only run. The separate pickup run adds payload contacts. Self-collisions, independently actuated head and fingers are absent. Walking, jumps and loaded manipulation require different control and validation. This is a simulation experiment. Do not send its torques to hardware.
 
-## A clip with an arm raise and an object pickup
+## Public video examples
 
-Run separate windows when the person leaves the frame or changes facing direction. These examples use a 1620 × 1080 recording. Replace the filename and adjust the times, detector crop and object patch for another recording. All pixel coordinates refer to the original resolution.
+Both examples below use 1280 × 720 stock clips under the [Mixkit Free License](https://mixkit.co/license/#videoFree) ([squats #52106](https://mixkit.co/free-stock-video/a-young-woman-wearing-a-black-sportswear-outfit-performs-squats-52106/) and [deadlift #47890](https://mixkit.co/free-stock-video/man-in-sportswear-doing-a-deadlift-at-the-gym-47890/)). All pixel coordinates refer to the original 1280 × 720 resolution.
+
+### Full-body squats
+
+![Squats comparison preview](docs/squats-preview.png)
 
 ```sh
-uv run python -m vid2mov --video video_of_movement.mov --crop 800 560 1180 --start 1.7 --end 6.2 --fixed-feet --out runs/arms
-uv run python -m vid2mov --video video_of_movement.mov --crop 800 560 1180 --start 15.5 --end 19.85 --view right --fixed-feet --copy-arm right --object-patch 805 983 118 97 --out runs/pickup
+mkdir -p runs
+curl -fL https://assets.mixkit.co/videos/52106/52106-720.mp4 -o runs/squats.mp4
+uv run python -m vid2mov --video runs/squats.mp4 --start 0 --end 7.0 --fixed-feet --out runs/squats
+```
+
+This 7-second window tracks two consecutive squats with both feet planted (`passed: true`, joint RMS error 0.009 rad, max pelvis error 0.11 m, worst limb 95th percentile 27.2°).
+
+### Object tracking and adapted pickup
+
+![Adapted box pickup preview](docs/pickup-preview.png)
+
+```sh
+curl -fL https://assets.mixkit.co/videos/47890/47890-720.mp4 -o runs/lift.mp4
+uv run python -m vid2mov --video runs/lift.mp4 --start 0 --end 5.6 --fixed-feet --object-patch 905 600 60 80 --out runs/pickup
 uv run python -m vid2mov.lift runs/pickup --mass 0.35 --sweep
 ```
 
-The first two commands save full-length raw detections in `observations.npz` before fitting the selected window. Reuse that file via `--keypoints` to adjust the times quickly. Raw `landmarks_2d` contains all 33 image landmarks when available. `human.npz` stores the head roll estimate in degrees clockwise in the image, based on the eyes. NaN indicates missing confidence or too little separation. Turning sideways can also change this estimate. A fixed G1 head follows the torso.
+Run separate windows when a person leaves the frame or changes facing direction. The commands save full-length raw detections in `observations.npz` before fitting the selected window. Reuse that file via `--keypoints` to adjust the times quickly. Raw `landmarks_2d` contains all 33 image landmarks when available. `human.npz` stores the head roll estimate in degrees clockwise in the image, based on the eyes. NaN indicates missing confidence or too little separation. Turning sideways can also change this estimate. A fixed G1 head follows the torso.
 
-`--fixed-feet` is an explicit stance assumption that overrides inferred contact labels. `--copy-arm right` uses the visible right arm as a proxy for the hidden left arm in the side view. `--object-patch` selects a textured region on the object by its left edge, top edge, width and height on the first selected frame. Pick a visible edge that stays clear of the hands. Inspect the green cross throughout the preview. The tracker uses local template matching and writes pixel coordinates and scores to `object.npz`. Large rotations, camera movement and occlusion can invalidate it. A take with a copied arm or object patch is always tagged for review. Body tracking alone cannot verify a grasp.
+`--fixed-feet` is an explicit stance assumption that overrides inferred contact labels. `--copy-arm right` (or `left`) can be used in side views to copy the visible arm onto the hidden side. `--object-patch` selects a textured region on the object by its left edge, top edge, width and height on the first selected frame (here the right-hand weight plate, tracked across 100% of frames with 208 px vertical travel). Pick a visible edge that stays clear of the hands and inspect the green cross throughout the preview. The tracker uses local template matching and writes pixel coordinates and scores to `object.npz`. Large rotations, camera movement and occlusion can invalidate it. A take with a copied arm or object patch is always tagged for review. Body tracking alone cannot verify a grasp.
 
 ### Two separate experiments
 
 1. `runs/pickup/comparison.mp4` tests direct body retargeting. Object motion is observed here. The robot has no load during this baseline. A fall stops the rollout.
-2. `runs/pickup/adapted/comparison.mp4` compares two new simulated trajectories. The visible wrist sets the reach timing. The vertical movement of the patch drives a normalized lift profile scaled to a 40 cm target. The controller solves a new symmetric crouch with flat feet, a centered mass and two hand targets. The middle trial keeps the hands open. The right trial squeezes the object. No constraint attaches it to the robot, and the simulation has no access to its future state.
+2. `runs/pickup/adapted/comparison.mp4` compares two new simulated trajectories. The visible wrist sets the reach timing. The vertical movement of the patch drives a normalized lift profile scaled to a 40 cm target. The controller solves a new symmetric crouch with flat feet, a centered mass and two hand targets. The middle trial keeps the hands open (`lifted: false`). The right trial squeezes the object (`final_lift_m: 0.316`, `lifted: true`). No constraint attaches it to the robot, and the simulation has no access to its future state.
 
 The pickup experiment assumes a 22 × 26 × 34 cm movable box on the floor 35.5 cm ahead of the initial foot origin, and 3.5 cm radius friction pads at the wrists. The default mass is 350 g and pad friction is 1.3. The dimensions, material, grip geometry and mass are experimental choices. The video provides timing and the direction of motion. This experiment cannot establish the weight of the original object or the ability of a physical G1 to grasp it.
 
